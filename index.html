@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex,nofollow">
+<title>楼蘭 出勤簿（自動認識）</title>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e7e4df;--panel:#fff;--ink:#141210;--mut:#6b655e;--line:#cfc9c1;--acc:#c8371e;--ok:#1f6b45}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans",sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overflow:hidden}
+.app{height:100%;display:grid;grid-template-rows:auto 1fr auto;padding:max(14px,env(safe-area-inset-top)) 18px max(14px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:end;justify-content:space-between;border-bottom:3px solid var(--ink);padding-bottom:10px}
+h1{margin:0;font-size:26px;font-weight:900;line-height:1.1}
+.date{color:var(--mut);font-weight:700;font-size:14px}
+.clock{font-size:60px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+main{position:relative;display:grid;place-items:center;padding:14px 0;overflow:hidden}
+.stage{position:relative;width:min(100%,720px);aspect-ratio:4/3;max-height:100%;border-radius:20px;overflow:hidden;background:#222}
+video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+.oval{position:absolute;left:50%;top:48%;width:42%;aspect-ratio:3/4;transform:translate(-50%,-50%);border:5px solid rgba(255,255,255,.8);border-radius:50%;box-shadow:0 0 0 2000px rgba(0,0,0,.28);transition:border-color .2s}
+.oval.seen{border-color:#f2c14e}.oval.ok{border-color:#3ecf8e}
+.msg{position:absolute;left:0;right:0;bottom:0;padding:14px 16px;background:linear-gradient(transparent,rgba(0,0,0,.65));color:#fff;font-size:24px;font-weight:900;text-align:center}
+footer{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.small{font-size:14px;color:var(--mut)}
+button{font:inherit;color:inherit;min-height:56px;border-radius:14px;border:1px solid var(--line);background:var(--panel);padding:8px 20px;cursor:pointer;font-weight:700}
+button:active{transform:translateY(2px)}button:disabled{opacity:.45}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.okb{background:var(--ok);border-color:var(--ok);color:#fff}
+.ov{position:absolute;inset:0;display:none;place-items:center;background:rgba(231,228,223,.96);z-index:5;padding:16px}
+.ov.show{display:grid}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:26px;width:min(560px,100%);box-shadow:0 2px 0 var(--line);text-align:center}
+.who{font-size:44px;font-weight:900;line-height:1.15;margin:4px 0}
+.st{font-weight:700;margin:4px 0 0}.st.on{color:var(--ok)}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:22px 0 14px}.big button{min-height:110px;font-size:34px;font-weight:900}
+.t{font-size:64px;font-weight:900;line-height:1;margin:10px 0}
+.err{color:var(--acc);font-weight:700;min-height:26px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+.pad button{min-height:72px;font-size:30px;font-weight:900}
+.pad .sub{font-size:18px;color:var(--mut)}
+.dots{display:flex;justify-content:center;gap:16px;margin:8px 0}
+.dots span{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink)}.dots span.f{background:var(--ink)}
+input[type=text]{width:100%;min-height:56px;font:inherit;font-size:22px;text-align:center;border:1px solid var(--line);border-radius:12px;padding:8px;-webkit-user-select:text;user-select:text;letter-spacing:.1em}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:14px}.bar i{display:block;height:100%;background:var(--acc);width:100%;transition:width linear}
+</style>
+</head>
+<body>
+<div class="app">
+ <header>
+  <div><h1>楼蘭 出勤簿</h1><div class="date" id="today"></div></div>
+  <div class="clock" id="clock">--:--</div>
+ </header>
+ <main>
+  <div class="stage">
+   <video id="vid" playsinline muted autoplay></video>
+   <div class="oval" id="oval"></div>
+   <div class="msg" id="msg">準備しています…</div>
+  </div>
+  <div class="ov" id="ov"><div class="card" id="card"></div></div>
+ </main>
+ <footer>
+  <span class="small" id="eng">顔認証：準備中</span>
+  <button id="pinBtn">番号で打刻</button>
+ </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+<script>
+(function(){
+var API = window.KIOSK_API_OVERRIDE || 'https://script.google.com/macros/s/AKfycbxVQoM9vXMMHUUWUci0cV_L9HQZBAVKOCDUsM0xpKTpIeH-vvOnFIfeHDzTGMQ9W4o/exec';
+var MODEL_URL = window.KIOSK_MODEL_OVERRIDE || 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
+var KEY_NAME = 'rouranKioskKey';
+var MARGIN = 0.06;          // 1位と2位の差がこれ未満なら「似た人がいる」として名前を出さない
+var NEED_HITS = 2;          // 同じ人と続けて何回判定したら名前を出すか
+var MIN_FACE = 0.18;        // 顔の幅が映像の何割以上なら照合するか
+var COOLDOWN = 60000;       // 記録した人を再び認識しない時間（ミリ秒）
+var WD='日月火水木金土';
+var key='', faces=[], th=0.55, faceOn=true, state='boot', video=document.getElementById('vid');
+var modelsReady=false;
+function engText(){var ids={};faces.forEach(function(f){ids[f.id]=1});document.getElementById('eng').textContent=modelsReady?'顔認証：準備完了（登録 '+Object.keys(ids).length+'名）':'顔認証：準備中';}
+var hits={id:null,n:0}, unknown=0, lastDesc=null, recent={}, ovTimer=null;
+
+function $(s){return document.querySelector(s)}
+function esc(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function p2(n){return (n<10?'0':'')+n}
+function tick(){var d=new Date();$('#clock').textContent=p2(d.getHours())+':'+p2(d.getMinutes());$('#today').textContent=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+WD[d.getDay()]+'）'}
+tick();setInterval(tick,1000);
+function msg(t){$('#msg').textContent=t}
+function oval(c){$('#oval').className='oval'+(c?' '+c:'')}
+function getKey(){try{return localStorage.getItem(KEY_NAME)||''}catch(e){return ''}}
+function setKey(k){try{localStorage.setItem(KEY_NAME,k)}catch(e){}}
+
+function api(action,payload){
+ var body=JSON.stringify(Object.assign({action:action,key:key},payload||{}));
+ return fetch(API,{method:'POST',body:body,redirect:'follow'}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.error||'エラー');return j.data});
+}
+
+/* ---------- 画面の重ね表示 ---------- */
+function show(html,sec){$('#card').innerHTML=html;$('#ov').classList.add('show');clearTimeout(ovTimer);if(sec)ovTimer=setTimeout(back,sec*1000)}
+function back(){clearTimeout(ovTimer);$('#ov').classList.remove('show');state='scan';hits={id:null,n:0};unknown=0;oval('');msg('カメラの前に立ってください')}
+
+/* ---------- 初回：端末キー ---------- */
+function setup(err){
+ state='setup';
+ show('<p class="who" style="font-size:28px">端末の設定</p><p class="small">管理者が最初に1回だけ入力します（スプレッドシート「設定」シートB4の端末キー）</p><input type="text" id="k" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="端末キー"><p class="err" id="e">'+esc(err||'')+'</p><button class="okb" id="s" style="width:100%">保存して開始</button>');
+ $('#s').onclick=function(){var v=$('#k').value.trim();if(!v)return;key=v;$('#s').disabled=true;$('#e').textContent='確認しています…';
+  api('ping').then(function(){setKey(v);start()}).catch(function(e){key='';setup(e.message)})};
+}
+
+/* ---------- 開始（カメラはタップで起動） ---------- */
+function startTap(){
+ state='tap';
+ show('<p class="who" style="font-size:30px">自動認識の打刻</p><p class="small">画面をタップするとカメラが起動します</p><button class="okb" id="go" style="width:100%;min-height:90px;font-size:28px;margin-top:16px">開始する</button>');
+ $('#go').onclick=function(){$('#go').disabled=true;camera().then(function(){back();loop()}).catch(function(e){show('<p class="err">カメラを使えません：'+esc(e.message)+'</p><p class="small">「設定」→「Safari」→「カメラ」を「許可」にしてから、ページを再読み込みしてください。</p>')})};
+}
+function camera(){
+ return navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false}).then(function(s){
+  video.srcObject=s;return video.play();
+ }).then(function(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(function(){})}catch(e){}});
+}
+function start(){
+ key=getKey();if(!key)return setup();
+ msg('顔のデータを読み込んでいます…');
+ Promise.all([loadModels(),loadFaces()]).then(function(){startTap()}).catch(function(e){
+  if(/端末キー/.test(e.message)){setKey('');return setup(e.message)}
+  show('<p class="err">準備できませんでした：'+esc(e.message)+'</p><button id="r">もう一度</button>');$('#r').onclick=function(){location.reload()};
+ });
+ setInterval(function(){loadFaces().catch(function(){})},10*60000);
+}
+function loadModels(){
+ return (async function(){
+  try{await faceapi.tf.setBackend('webgl')}catch(e){}
+  await faceapi.tf.ready();
+  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+  await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+  await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+  modelsReady=true;engText();
+ })();
+}
+function loadFaces(){
+ return api('init').then(function(d){faces=d.faces||[];th=d.threshold||0.55;faceOn=d.faceOn!==false;
+  engText();});
+}
+
+/* ---------- 照合 ---------- */
+function dist(a,b){var s=0;for(var i=0;i<128;i++){var x=a[i]-b[i];s+=x*x}return Math.sqrt(s)}
+function identify(desc){
+ var best={};faces.forEach(function(f){var d=dist(desc,f.d);if(!best[f.id]||d<best[f.id].d)best[f.id]={id:f.id,name:f.name,d:d}});
+ var arr=Object.keys(best).map(function(k){return best[k]}).sort(function(a,b){return a.d-b.d});
+ return {a:arr[0],b:arr[1]};
+}
+var opts=null;
+async function loop(){
+ if(!opts)opts=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5});
+ try{
+  if(state==='scan'&&video.readyState>=2){
+   var r=await faceapi.detectSingleFace(video,opts).withFaceLandmarks().withFaceDescriptor();
+   if(state==='scan')handle(r);
+  }
+ }catch(e){}
+ setTimeout(loop,250);
+}
+function handle(r){
+ if(!r){hits={id:null,n:0};unknown=0;oval('');msg(faceOn&&faces.length?'カメラの前に立ってください':'顔が登録されていません。「番号で打刻」を押してください');return}
+ if(r.detection.box.width/video.videoWidth<MIN_FACE){oval('seen');msg('もう少し近づいてください');return}
+ if(!faceOn||!faces.length){oval('seen');msg('「番号で打刻」を押してください');return}
+ var desc=Array.from(r.descriptor);var m=identify(desc);
+ var ok=m.a&&m.a.d<=th&&(!m.b||m.b.d-m.a.d>=MARGIN);
+ if(!ok){hits={id:null,n:0};unknown++;oval('seen');msg(unknown>12?'認識できません。マスクを外すか「番号で打刻」を押してください':'顔を確認しています…');return}
+ unknown=0;
+ if(recent[m.a.id]&&Date.now()-recent[m.a.id]<COOLDOWN){oval('ok');msg(m.a.name+'さん：記録済みです');return}
+ if(hits.id===m.a.id)hits.n++;else hits={id:m.a.id,n:1};
+ oval('ok');msg(m.a.name+'さん？');
+ if(hits.n>=NEED_HITS){lastDesc=desc.map(function(x){return Math.round(x*10000)/10000});found(m.a)}
+}
+
+/* ---------- 認識した人の確認と記録 ---------- */
+function found(p){
+ state='confirm';
+ show('<p class="small">確認しています…</p><p class="who">'+esc(p.name)+' さん</p>');
+ api('status',{id:p.id}).then(function(s){person(s,function(type){return api('punchFace',{id:s.id,type:type,photo:snap(),desc:lastDesc})},true)})
+  .catch(function(e){show('<p class="err">'+esc(e.message)+'</p>',4)});
+}
+function person(s,doPunch,isFace){
+ show('<p class="small">'+esc(s.role||'')+'</p><p class="who">'+esc(s.name)+' さん</p><p class="st'+(s.on?' on':'')+'">'+esc(s.text)+'</p>'+
+  '<div class="big"><button data-t="in" class="'+(s.on?'':'pri')+'">出勤</button><button data-t="out" class="'+(s.on?'pri':'')+'">退勤</button></div>'+
+  '<button id="cx" style="width:100%">'+(isFace?'違う人です・やめる':'やめる')+'</button><div class="bar"><i id="bar"></i></div>',20);
+ requestAnimationFrame(function(){var b=$('#bar');if(b){b.style.transitionDuration='20s';b.style.width='0%'}});
+ $('#cx').onclick=back;
+ Array.prototype.forEach.call(document.querySelectorAll('[data-t]'),function(b){b.onclick=function(){
+  var type=b.getAttribute('data-t');clearTimeout(ovTimer);
+  Array.prototype.forEach.call(document.querySelectorAll('#card button'),function(x){x.disabled=true});b.textContent='記録中…';
+  doPunch(type).then(function(res){
+   recent[s.id]=Date.now();
+   var warn=res.face&&res.face.indexOf('要確認')>=0;
+   show('<p class="who" style="font-size:30px">'+esc(res.name)+' さん</p><p class="t">'+esc(res.label)+' '+esc(res.time)+'</p><p class="small">記録しました。おつかれさまです。</p>'+(warn?'<p class="err">顔が確認できなかったため「要確認」として記録しました</p>':''),warn?6:3);
+  }).catch(function(e){show('<p class="err">記録できませんでした：'+esc(e.message)+'</p>',6)});
+ }});
+}
+function snap(){
+ try{var w=video.videoWidth,h=video.videoHeight,k=Math.min(1,480/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(video,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.75)}catch(e){return null}
+}
+
+/* ---------- 番号で打刻（認識できない人用） ---------- */
+$('#pinBtn').onclick=function(){if(state!=='scan')return;state='pin';keypad('')};
+function keypad(err){
+ var val='',keys=['1','2','3','4','5','6','7','8','9','C','0','←'];
+ show('<p style="font-weight:700;margin:0">打刻番号（4桁）を入力してください</p><div class="dots" id="dots"><span></span><span></span><span></span><span></span></div><p class="err" id="e">'+esc(err)+'</p><div class="pad">'+
+  keys.map(function(k){return '<button data-k="'+k+'"'+(k==='C'||k==='←'?' class="sub"':'')+'>'+(k==='C'?'クリア':k)+'</button>'}).join('')+'</div><button id="cx" style="width:100%;margin-top:12px">やめる</button>',60);
+ $('#cx').onclick=back;
+ Array.prototype.forEach.call(document.querySelectorAll('[data-k]'),function(b){b.onclick=function(){
+  var k=b.getAttribute('data-k');if(val.length===4)return;
+  if(k==='C')val='';else if(k==='←')val=val.slice(0,-1);else val+=k;
+  Array.prototype.forEach.call($('#dots').children,function(d,i){d.className=i<val.length?'f':''});
+  if(val.length===4){$('#e').textContent='確認しています…';var pin=val;
+   api('lookup',{pin:pin}).then(function(s){
+    person(s,function(type){return currentDesc().then(function(d){return api('punchPin',{pin:pin,type:type,photo:snap(),desc:d})})},false);
+   }).catch(function(e){keypad(e.message)});
+  }
+ }});
+}
+function currentDesc(){
+ if(!opts)return Promise.resolve(null);
+ return faceapi.detectSingleFace(video,opts).withFaceLandmarks().withFaceDescriptor().then(function(r){return r?Array.from(r.descriptor).map(function(x){return Math.round(x*10000)/10000}):null}).catch(function(){return null});
+}
+
+start();
+})();
+</script>
+</body>
+</html>
