@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>楼蘭 勤務表 月の締め</title>
+<meta charset="utf-8">
+<style>
+body{margin:0;background:#eef1f5;color:#1b1f24;font:16px/1.7 "Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif}
+.wrap{max-width:620px;margin:0 auto;padding:24px 16px}
+h1{font-size:24px;margin:0 0 4px}
+.sub{color:#5b6570;font-size:14px;margin-bottom:18px}
+.card{background:#fff;border:1px solid #d5dbe2;border-radius:10px;padding:18px 20px;margin-bottom:14px}
+.big{font-size:28px;font-weight:800}
+.muted{color:#5b6570;font-size:14px}
+label{display:block;font-weight:700;margin-bottom:6px}
+input{font-size:20px;padding:8px 10px;width:180px;border:1px solid #b9c2cc;border-radius:6px;letter-spacing:4px}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:12px 18px;margin:6px 8px 0 0;cursor:pointer}
+.pri{background:#1f4e78;color:#fff}.sec{background:#e3e8ee;color:#1b1f24}.warn{background:#b3541e;color:#fff}
+button:disabled{opacity:.5;cursor:default}
+#msg{white-space:pre-wrap}
+.ok{color:#1f6b45;font-weight:700}.err{color:#b3261e;font-weight:700}
+ol{padding-left:20px;margin:6px 0}
+a{color:#1f4e78}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>勤務表　月の締め</h1>
+  <div class="sub">特別養護老人ホーム楼蘭　／　保存先：Googleドライブ「楼蘭 勤務表 保存用」（年度ごと・4月始まり）</div>
+
+  <div class="card">
+    <div class="muted">いま勤務表に入っている月</div>
+    <div class="big" id="label">読み込み中…</div>
+    <div class="muted" id="state"></div>
+    <div class="muted" id="book"></div>
+  </div>
+
+  <div class="card">
+    <label for="pin">管理者番号（6桁）</label>
+    <input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
+    <div>
+      <button class="pri" id="close">① 今月を確定して保存</button>
+      <button class="warn" id="over" style="display:none">上書きして保存</button>
+      <button class="sec" id="next">② 翌月に切り替え</button>
+    </div>
+    <ol class="muted">
+      <li>「今月を確定して保存」で、勤務表と標準様式1を年度別の保存用ファイルに数字のまま保存し、PDFも作ります。</li>
+      <li>保存できたら「翌月に切り替え」で、対象月を1か月進めてシフト欄を空にします。</li>
+    </ol>
+  </div>
+
+  <div class="card" id="msg">　</div>
+</div>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbxVQoM9vXMMHUUWUci0cV_L9HQZBAVKOCDUsM0xpKTpIeH-vvOnFIfeHDzTGMQ9W4o/exec';
+const $ = s => document.querySelector(s);
+function call(body){ return fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}).then(r=>r.json()).then(j=>{ if(!j.ok) throw new Error(j.error); return j.data; }); }
+function busy(b){ ['#close','#over','#next'].forEach(s => $(s).disabled = b); }
+function show(html, cls){ $('#msg').innerHTML = '<span class="'+(cls||'')+'">'+html+'</span>'; }
+function ask(text, yes){ $('#msg').innerHTML = '<b>'+text+'</b><br><button class="warn" id="ya">はい</button><button class="sec" id="na">やめる</button>'; $('#ya').onclick = yes; $('#na').onclick = () => show('やめました'); }
+function clean(e){ return String(e && e.message || e).replace(/^(Error|Exception):\s*/, ''); }
+function load(){
+  call({action:'monthInfo'}).then(i => {
+    $('#label').textContent = i.label + '（' + i.fyLabel + '）';
+    $('#state').textContent = (i.already ? 'この月はすでに保存済みです。' : 'この月はまだ保存していません。') + '　シフト入力数：' + i.filled + '件';
+    $('#book').innerHTML = i.bookUrl ? '保存用ファイル：<a target="_blank" href="'+i.bookUrl+'">'+i.fyLabel+'を開く</a>（保存済み ' + i.saved.length + 'か月）' : '保存用ファイル：まだありません（最初の保存で作られます）';
+  }).catch(e => show(clean(e), 'err'));
+}
+function pin(){ const p = $('#pin').value.trim(); if(!/^\d{6}$/.test(p)){ show('管理者番号を6桁で入力してください','err'); return null; } return p; }
+function doClose(over){
+  const p = pin(); if(!p) return;
+  busy(true); show('保存しています…（30秒ほどかかります）');
+  call({action:'monthClose', pin:p, overwrite:!!over}).then(r => {
+    busy(false); $('#over').style.display = 'none';
+    let h = r.label + 'を保存しました。<br><a target="_blank" href="'+r.bookUrl+'">保存用ファイルを開く</a><br>';
+    r.pdfs.forEach(f => { h += f.url ? '<a target="_blank" href="'+f.url+'">'+f.name+'</a><br>' : f.name + '：' + f.error + '<br>'; });
+    show(h, 'ok'); load();
+  }).catch(e => {
+    busy(false); const m = clean(e); show(m, 'err');
+    if (m.indexOf('すでに保存') >= 0) $('#over').style.display = 'inline-block';
+  });
+}
+$('#close').onclick = () => doClose(false);
+$('#over').onclick = () => { ask('保存済みの内容を、いまの勤務表で上書きします。よろしいですか？', () => doClose(true)); };
+$('#next').onclick = () => {
+  const p = pin(); if(!p) return;
+  ask('対象月を翌月に進めて、シフト欄を空にします。よろしいですか？', () => { busy(true); show('切り替えています…');
+  call({action:'monthNext', pin:p}).then(l => { busy(false); show(l + 'に切り替えました。勤務表に新しい月のシフトを入れてください。', 'ok'); load(); })
+    .catch(e => { busy(false); show(clean(e), 'err'); }); });
+};
+load();
+</script>
+</body>
+</html>
